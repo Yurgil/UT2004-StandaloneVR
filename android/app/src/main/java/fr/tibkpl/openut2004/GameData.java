@@ -209,6 +209,20 @@ final class GameData {
     }
 
     /**
+     * Dossiers de l'appli (Android/data/<pkg>/files) des volumes montes : index 0 = stockage
+     * interne, les suivants = carte SD / USB. Aucune permission requise pour y ecrire.
+     */
+    static List<File> volumes(Context context) {
+        List<File> result = new ArrayList<>();
+        for (File dir : context.getExternalFilesDirs(null)) {
+            if (dir != null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(dir))) {
+                result.add(dir);
+            }
+        }
+        return result;
+    }
+
+    /**
      * Convertit l'URI renvoyee par le selecteur de dossier Android en chemin reel.
      * Ex. "primary:Games/UT2004" -> /storage/emulated/0/Games/UT2004,
      *     "1234-ABCD:UT2004"     -> /storage/1234-ABCD/UT2004 (carte SD).

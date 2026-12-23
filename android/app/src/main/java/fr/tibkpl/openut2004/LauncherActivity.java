@@ -23,6 +23,7 @@ import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 
 import java.io.File;
+import java.util.List;
 
 /**
  * Ecran de demarrage : lance le jeu s'il est installe au chemin memorise ; sinon propose de le
@@ -185,9 +186,30 @@ public class LauncherActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.download_confirm_title)
                 .setMessage(R.string.download_confirm_text)
-                .setPositiveButton(R.string.download_confirm_ok, (d, w) -> openPicker(REQ_PICK_DOWNLOAD))
+                .setPositiveButton(R.string.download_confirm_ok, (d, w) -> chooseInstallFolder())
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Destination du telechargement : dossier de l'appli (interne ou carte SD), ou n'importe quel
+     * dossier via le selecteur Android.
+     */
+    private void chooseInstallFolder() {
+        List<File> volumes = GameData.volumes(this);
+        String[] labels = new String[volumes.size() + 1];
+        for (int i = 0; i < volumes.size(); i++) {
+            String name = i == 0 ? getString(R.string.storage_internal) : getString(R.string.storage_removable, i);
+            labels[i] = getString(R.string.storage_free, name,
+                    android.text.format.Formatter.formatFileSize(this, volumes.get(i).getUsableSpace()));
+        }
+        labels[volumes.size()] = getString(R.string.storage_other);
+        new AlertDialog.Builder(this).setTitle(R.string.storage_title)
+                .setItems(labels, (d, which) -> {
+                    if (which < volumes.size()) startDownload(new File(volumes.get(which), "UT2004"));
+                    else openPicker(REQ_PICK_DOWNLOAD);
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void openPicker(int request) {
@@ -205,20 +227,7 @@ public class LauncherActivity extends Activity {
         }
 
         if (requestCode == REQ_PICK_DOWNLOAD) {
-            File dest = picked.getName().equalsIgnoreCase("UT2004") ? picked : new File(picked, "UT2004");
-            long free = freeSpace(picked);
-            if (free >= 0 && free < GameDownloadService.REQUIRED_SPACE) {
-                pickError = getString(R.string.download_no_space, free >> 30,
-                        GameDownloadService.REQUIRED_SPACE >> 30);
-                return;
-            }
-            pickError = null;
-            forcePick = false;
-            GameDownloadService.start(this, dest);
-            GameDownloadService.STATE.running = true; // affichage immediat de la progression
-            GameDownloadService.STATE.message = getString(R.string.download_preparing);
-            GameDownloadService.STATE.percent = -1;
-            handler.post(downloadWatcher);
+            startDownload(picked.getName().equalsIgnoreCase("UT2004") ? picked : new File(picked, "UT2004"));
             return;
         }
 
@@ -232,6 +241,23 @@ public class LauncherActivity extends Activity {
         pickError = null;
         forcePick = false;
         // onResume() -> refresh() lance le jeu
+    }
+
+    private void startDownload(File dest) {
+        long free = freeSpace(dest);
+        if (free >= 0 && free < GameDownloadService.REQUIRED_SPACE) {
+            pickError = getString(R.string.download_no_space, free >> 30,
+                    GameDownloadService.REQUIRED_SPACE >> 30);
+            refresh();
+            return;
+        }
+        pickError = null;
+        forcePick = false;
+        GameDownloadService.start(this, dest);
+        GameDownloadService.STATE.running = true; // affichage immediat de la progression
+        GameDownloadService.STATE.message = getString(R.string.download_preparing);
+        GameDownloadService.STATE.percent = -1;
+        handler.post(downloadWatcher);
     }
 
     private static long freeSpace(File dir) {

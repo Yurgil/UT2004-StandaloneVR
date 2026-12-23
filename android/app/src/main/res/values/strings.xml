@@ -23,6 +23,11 @@
 
     <string name="download_confirm_title">Télécharger Unreal Tournament 2004</string>
     <string name="download_confirm_text">Epic Games autorise la diffusion gratuite d\'Unreal Tournament 2004. Ce lanceur télécharge l\'image du DVD depuis les serveurs d\'OldUnreal (ou Internet Archive), comme l\'installeur officiel d\'OldUnreal, puis l\'installe sur l\'appareil.\n\n• Téléchargement : environ 3 Go (Wi-Fi conseillé)\n• Espace nécessaire : 9 Go pendant l\'installation, environ 6 Go ensuite\n• Durée : de 20 minutes à 1 heure selon la connexion\n\nChoisissez ensuite le dossier où installer le jeu (mémoire interne ou carte SD). Un dossier « UT2004 » y sera créé.</string>
+    <string name="storage_title">Où installer le jeu ?</string>
+    <string name="storage_internal">Dossier de l\'appli : stockage interne</string>
+    <string name="storage_removable">Dossier de l\'appli : carte SD / USB %1$d</string>
+    <string name="storage_free">%1$s (%2$s libres)</string>
+    <string name="storage_other">Autre dossier…</string>
     <string name="download_confirm_ok">Choisir le dossier</string>
     <string name="download_no_space">Espace libre insuffisant : %1$d Go disponibles, %2$d Go nécessaires.</string>
     <string name="download_channel">Téléchargement du jeu</string>
