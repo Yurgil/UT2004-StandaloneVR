@@ -35,3 +35,16 @@ engine/Android/app/.cxx/
 engine/Android/.gradle/
 engine/Android/local.properties
 engine/dist/
+/UT2004/
+/.local/
+/build/
+.DS_Store
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pass
+*.idsig
+__pycache__/
+*.pyc
