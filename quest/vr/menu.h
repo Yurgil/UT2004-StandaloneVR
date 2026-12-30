@@ -1,11 +1,12 @@
 #pragma once
-#include "panel.h"
+#include "turn.h"
 
 // The keyboard never moves while the pointer crosses it.
 struct MenuKeys {
     bool visible, upper, atTop;
     int selected, typed;
     MenuPoint pointer;
+    TurnPanel turn;
     static constexpr float col=MenuPanel::pixelsX*.084f,row=MenuPanel::pixelsY*.08f;
     static constexpr float left=(MenuPanel::pixelsX-col*10)*.5f;
     float top()const{return atTop?.35f*row:MenuPanel::pixelsY-5.3f*row;}
@@ -25,10 +26,14 @@ struct MenuControls {
     bool inMenu=false, keyboard=false, top=false;
     int previous=0, blocked=0;
     float lastY=0;
+    TurnPanel panel;
 
     // Crossing an input boundary never converts a held click into a shot or a key.
-    int filter(MenuKeys& keys,bool menu,bool focus,int buttons,MenuPoint pointer){
+    int filter(MenuKeys& keys,bool menu,bool focus,int buttons,MenuPoint pointer,bool options=false){
         keys={};
+        panel.changed=false;
+        panel.available=menu && options && !keyboard;
+        if(!panel.available)panel.open=false;
         if(!focus){
             blocked|=previous|buttons;
             previous=0;
@@ -48,6 +53,16 @@ struct MenuControls {
         previous=buttons;
         if(!menu)return active;
         keys.pointer=pointer;
+        // Capture the whole press including the release when closing the modal.
+        panel.hover=panel.hit(pointer);
+        if(panel.open || (panel.hover==TurnPanel::Open && (pressed&(A|Trigger)))){
+            if(pressed&(B|Back))panel.open=false;
+            else if(pressed&(A|Trigger))panel.select(panel.hover);
+            panel.hover=panel.hit(pointer);
+            keys.turn=panel;
+            blocked|=buttons;
+            return 0;
+        }
         if((pressed&X) || (keyboard && (pressed&(B|Back)))){
             keyboard=!keyboard;
             top=lastY>=MenuPanel::pixelsY*.5f;
@@ -55,6 +70,7 @@ struct MenuControls {
             pressed=active=0;
         }
         if(!keyboard){
+            keys.turn=panel;
             if(pointer.valid())lastY=pointer.y;
             if(active&A)active|=Trigger;
             if(active&B)active|=Back;

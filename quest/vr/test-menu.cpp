@@ -1,4 +1,5 @@
-#include "menu.h"
+#include "controls.h"
+#include <initializer_list>
 #include <cassert>
 #include <cstdio>
 struct Pose {struct {float x,y,z,w;} orientation; struct {float x,y,z;} position;};
@@ -51,8 +52,64 @@ static void testPanel(){
     front.orientation={std::sqrt(.5f),0,0,std::sqrt(.5f)};
     assert(!panel.place(front));
 }
+static void testTurns(){
+    TurnPanel panel;
+    panel.available=panel.open=true;
+    assert(panel.limit()==72 && panel.hit({1300,680})==TurnPanel::Miss);
+    panel.supported=3;
+    assert(panel.hit({600,680})==TurnPanel::Rate);
+    assert(panel.hit({900,680})==TurnPanel::Rate+1);
+    assert(panel.hit({1300,680})==TurnPanel::Miss);
+    TurnSettings turn;
+    turn.load(false,20,-1);
+    assert(turn.angle==30 && turn.speed==90 && !turn.smooth);
+    for(int angle:turn.angles){
+        turn.load(false,angle,90);
+        CombatControls c;
+        float degrees=0;
+        assert(!c.gesture(-1,0,true,degrees,false,false,turn,.01f) && degrees==-angle);
+        degrees=0;
+        assert(!c.gesture(1,0,true,degrees,false,false,turn,.01f) && !degrees);
+        c.gesture(0,0,true,degrees,false,false,turn,.01f);
+        assert(!c.gesture(1,0,true,degrees,false,false,turn,.01f) && degrees==angle);
+    }
+    for(int fps:{60,72,90,120})for(int speed:turn.speeds){
+        turn.load(true,45,speed);
+        CombatControls c;
+        float total=0;
+        for(int i=0;i<fps;i++){
+            float degrees=0;
+            assert(!c.gesture(-1,0,true,degrees,false,false,turn,1.f/fps));
+            total+=degrees;
+        }
+        near(total,-speed);
+        float d=0;
+        assert(!c.gesture(.1f,.9f,true,d,false,false,turn,.01f) && !d);
+        c.gesture(0,0,true,d,false,false,turn,.01f);
+        assert(c.gesture(.2f,1,true,d,false,false,turn,.01f)==MenuControls::WheelDown && !d);
+        assert(!c.gesture(1,0,true,d,false,false,turn,.01f) && !d);
+        c.gesture(0,0,true,d,false,false,turn,.01f);
+        c.gesture(.625f,0,true,d,false,false,turn,.01f);
+        near(d,speed*.005f);
+    }
+    MenuControls pad;
+    MenuKeys keys{};
+    auto frame=[&](int mask,bool available=true){
+        return pad.filter(keys,true,true,mask,{1700,50},available);
+    };
+    assert(frame(1,false)==1 && !keys.turn.open);
+    frame(0);
+    assert(frame(1)==0 && keys.turn.open);
+    assert(frame(1|64)==0 && keys.turn.open && !keys.visible);
+    frame(0);
+    assert(frame(8)==0 && !keys.turn.open);
+    assert(frame(8)==0);
+    frame(0);frame(4);assert(keys.turn.open);
+    assert(frame(4,false)==0 && !keys.turn.open);
+}
 int main(){
     testPanel();
+    testTurns();
     MenuControls pad;
     MenuKeys keys{};
     MenuPoint pointer{960,120};
@@ -105,5 +162,5 @@ int main(){
     assert(frame(MenuControls::X)==0 && !keys.visible);
     frame();
     for(int i=0;i<2048;i++)assert(pad.filter(keys,false,true,i,{})==i);
-    puts("Fixed panel, 360 yaw angles, edge hits, misses, 80 keyboard hits, focus and gameplay passed");
+    puts("Fixed panel, 360 yaw angles, edge hits, misses, 80 keyboard hits, VR Options, snap and smooth rates, focus and gameplay passed");
 }

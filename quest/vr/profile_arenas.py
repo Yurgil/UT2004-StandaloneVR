@@ -294,7 +294,7 @@ def main():
         return
     if adb("shell","getprop","ro.product.model")!="Quest 3":
         parser.error("Expected one Quest 3 on USB")
-    if "versionName=55.9 VR benchmark" not in adb("shell","dumpsys","package",PACKAGE):
+    if "versionName=55.10 VR benchmark" not in adb("shell","dumpsys","package",PACKAGE):
         parser.error("Install the separate benchmark APK first")
     if adb("shell","pidof "+PACKAGE+" || true"):
         parser.error("Close the benchmark before starting a new run")

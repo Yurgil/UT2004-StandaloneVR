@@ -1,6 +1,7 @@
 #pragma once
 #include "menu.h"
 #include "dodge.h"
+#include "wheel.h"
 constexpr int vrEyeWidth=1680, vrEyeHeight=1760;
 struct VRPose {
     float position[3], forward[3], right[3], up[3];
@@ -27,11 +28,13 @@ struct VRFrame {
     bool multiview, cullDetails, toggleView;
     int tracked;
     int recenter;
-    float snap, scale;
+    float turn, rise;
+    bool dodge,spectator;
+    WheelInput wheel;
     TouchMove move,look;
     MenuKeys keys;
 };
-extern "C" int utBegin(VRFrame*, int, int);
+extern "C" int utBegin(VRFrame*, bool menu, bool options, bool mounted, bool lift, bool spectator);
 extern "C" void utMatchState(const void* level,const char* name,int ready,int bots,int alive);
 extern "C" unsigned utRenderEye(int);
 extern "C" void utFinishEye(int);

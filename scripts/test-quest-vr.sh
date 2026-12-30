@@ -9,7 +9,7 @@ sdk="${UT_ANDROID_SDK:-$PWD/../rechan-quest/.toolchain/sdk}"
 ndk="$sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/include"
 xr="${UT_OPENXR_SDK:-$PWD/../battlefront-quest3/.local/openxr-sdk}/include"
 cxx=(-std=c++17 -isystem "$(xcrun --show-sdk-path)/usr/include/c++/v1")
-for suite in space combat-vr menu stats index-pool vertex-stream texture-stages static plain-fields; do
+for suite in space combat-vr wheel aim menu edit stats index-pool vertex-stream texture-stages static plain-fields; do
     clang++ "${cxx[@]}" -Wall -Wextra -Werror "quest/vr/test-$suite.cpp" -o "build/test-$suite"
     "build/test-$suite"
 done

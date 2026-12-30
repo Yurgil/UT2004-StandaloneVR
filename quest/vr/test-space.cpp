@@ -139,12 +139,10 @@ int main(){
         const auto selected=weaponFit(fit.mesh);
         near(selected.tip,fit.tip);
         assert(fit.ratio()>0 && fit.bore>0);
-        for(float size=.6f;size<1.41f;size+=.2f){
-            float scale=fit.ratio()*size;
-            float origin=fit.tip*size-fit.muzzleX*scale;
-            assert(std::abs((fit.maxX-fit.minX)*scale-fit.length*size)<.0001f);
-            assert(std::abs(origin+fit.muzzleX*scale-fit.tip*size)<.0001f);
-        }
+        float scale=fit.ratio();
+        float origin=fit.tip-fit.muzzleX*scale;
+        assert(std::abs((fit.maxX-fit.minX)*scale-fit.length)<.0001f);
+        assert(std::abs(origin+fit.muzzleX*scale-fit.tip)<.0001f);
     }
     assert(weaponFit("AssaultRifle").repair());
     assert(!weaponFit("Minigun_1st").repair());

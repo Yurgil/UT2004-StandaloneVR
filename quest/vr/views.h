@@ -76,3 +76,21 @@ struct ViewLens {
         }
     }
 };
+
+// WorldToScreen returns logical HUD pixels. The HUD projection applies lens
+// asymmetry and stereo once, after UnrealScript lays out the marker pieces.
+struct VehicleMarker {
+    float x=0,y=0,depth=0;
+    void project(float forward,float right,float up,float w,float h,float eyeShift){
+        depth=forward;
+        if(forward<=1){x=y=-100000.f;return;}
+        x=.5f*w*(1.f+(right/forward-eyeShift)/.59f);
+        y=.5f*h*(1.f-up/forward/.47f);
+    }
+    bool nearTile(float cx,float cy,float width,float height)const{
+        // Stock spinning reticles, side brackets and missile ticks are
+        // separate tiles. Leave large HUD backgrounds on the normal plane.
+        return depth>1 && std::fabs(width)<600 && std::fabs(height)<600 &&
+            std::fabs(x-cx)<120 && std::fabs(y-cy)<120;
+    }
+};

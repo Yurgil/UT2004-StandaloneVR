@@ -22,6 +22,7 @@
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO,"UTStereo",__VA_ARGS__)
 #define CHECK(call) do { XrResult result=(call); if(XR_FAILED(result)){LOG("%s: %d",#call,result);return false;} } while(0)
 #include "perf.h"
+#include "refresh.h"
 #include "display.h"
 static std::atomic<bool> quit{false};
 
@@ -43,6 +44,7 @@ struct Stereo {
     XrTime spaceChange=0;
     XrSwapchainImageOpenGLESKHR textures[4][16]{};
     XrPerformance perf;
+    QuestRefresh refresh;
     unsigned options=0;
 #ifdef UT_BENCHMARK
     float movement=0,fireTime=0;
@@ -58,7 +60,8 @@ struct Stereo {
     bool acquired=false;
     XrView views[2]={{XR_TYPE_VIEW},{XR_TYPE_VIEW}};
     XrSessionState state=XR_SESSION_STATE_UNKNOWN;
-    jmethodID input{};
+    jmethodID input{},saveOptions{};
+    bool optionsPage=false, lift=false, spectator=false;
     bool running=false, center=true, held=false, mounted=false, begun=false;
     static constexpr int w=vrEyeWidth, h=vrEyeHeight;
     int previousMask=-1,count=0,submitted=0,frameNo=0;
@@ -74,9 +77,11 @@ struct Stereo {
         glDeleteRenderbuffers(2,depth);
         if(stereoDepth)glDeleteTextures(1,&stereoDepth);
         xrDestroyInstance(instance);
+        auto turn=menuControls.panel.settings;
         unsigned saved=options;
         *this=Stereo{};
         options=saved;
+        menuControls.panel.settings=turn;
     }
     bool bindActions(){
         XrActionSetCreateInfo ci{XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -112,6 +117,7 @@ struct Stereo {
         return true;
     }
     CombatControls combat;
+    WheelGrip wheelGrip;
     bool viewHeld=false;
     void controls(bool focused,float dt){
         XrActiveActionSet active{set,XR_NULL_PATH};
@@ -119,6 +125,7 @@ struct Stereo {
         sync.countActiveActionSets=1; sync.activeActionSets=&active;
         XrVector2f sticks[2]{};
         int mask=0,valid=0;
+        bool gripActive=false;
         focused=focused && xrSyncActions(session,&sync)==XR_SUCCESS;
         if(focused){
             for(int i=0;i<13;++i){
@@ -131,18 +138,20 @@ struct Stereo {
                     }
                 } else {
                     XrActionStateBoolean state{XR_TYPE_ACTION_STATE_BOOLEAN};
-                    if(XR_SUCCEEDED(xrGetActionStateBoolean(session,&get,&state)) && state.isActive && state.currentState)
-                        mask|=1<<(i-2);
+                    if(XR_SUCCEEDED(xrGetActionStateBoolean(session,&get,&state)) && state.isActive){
+                        if(i==9)gripActive=true;
+                        if(state.currentState)mask|=1<<(i-2);
+                    }
                 }
             }
         }
         if(valid!=previousMask){LOG("Touch sticks active L/R mask=%d",valid);previousMask=valid;}
         const bool menu=count==1;
-        if((mask&512) && !held){
-            if(menu)panel.placed=false;
-            else center=true;
-        }
-        held=mask&512;
+        constexpr int rightClick=512,leftClick=1024;
+        // The options and keyboard panels consume clicks in filter(). Check
+        // the raw edge before placing the panel and projecting the pointer.
+        if(menu && (mask&rightClick) && !(menuControls.previous&rightClick))panel.placed=false;
+
         if(count){
             if(menu && !lastMenu)panel.placed=false;
             lastMenu=menu;
@@ -175,17 +184,36 @@ struct Stereo {
                 }
             }
         }
-        mask=menuControls.filter(poses->keys,menu,focused,mask,pointer);
+        mask=menuControls.filter(poses->keys,menu,focused,mask,pointer,optionsPage);
+        auto& panelState=menuControls.panel;
+        if(focused)refresh.update(session,panelState,last);
+        if(poses->keys.turn.available)poses->keys.turn=panelState;
+        const auto& turn=panelState.settings;
+        if(panelState.changed)
+            env->CallVoidMethod(activity,saveOptions,int(turn.smooth),turn.angle,turn.speed,turn.hz);
         if(menu)sticks[0]=sticks[1]={};
-        bool cycle=mounted && (mask&MenuControls::Alt);
-        bool viewButton=mask&MenuControls::WheelUp;
+        poses->spectator=spectator && count==2 && focused;
+        bool tracked=spectator?(valid&1)!=0:poses->tracked!=0;
+        if(count==2)mask=combat.filter(mask,tracked,mounted,lift || spectator);
+        bool recenter=mask&(!menu && lift?leftClick:rightClick);
+        if(count==2 && recenter && !held)center=true;
+        held=recenter;
+        bool cycle=mounted && (mask&(lift?MenuControls::X:MenuControls::Alt));
+        bool leftGrip=mask&MenuControls::WheelUp;
+        bool viewButton=lift?(mask&rightClick)!=0:leftGrip;
+        poses->wheel=wheelGrip.sample(focused && count==2 && !mounted && !spectator && poses->tracked &&
+            gripActive && (valid&2),leftGrip,sticks[1].x,sticks[1].y);
         poses->toggleView=mounted && count==2 && viewButton && !viewHeld && poses->tracked;
         viewHeld=viewButton;
         if(count==2){
-            mask=combat.buttons(mask,poses->tracked);
-            if(mask&1024)mask|=4;
+            if((lift || spectator) && tracked)poses->rise=CombatControls::vertical(mask);
+            mask=combat.buttons(mask,mounted,lift,spectator,poses->dodge);
+            if((mask&leftClick) && !lift && !spectator)mask|=4;
         }
-        if(!focused || count!=2)combat.deflected=true;
+        if(!focused || count!=2){
+            combat.deflected=true;
+            combat.turning=false;
+        }
         if(focused && count==2) {
 #if defined(UT_CALIBRATION) || defined(UT_BENCHMARK)
             // Offline developer fixture, compiled out of the playable APK.
@@ -215,25 +243,23 @@ struct Stereo {
 #ifdef UT_BENCHMARK
                 if(options&65536){
                     movement+=dt;
-                    if(movement>=2.f){poses->snap=45.f;movement-=2.f;}
+                    if(movement>=2.f){poses->turn=45.f;movement-=2.f;}
                     if(movement<1.2f)sticks[0].y=.85f;
                     else sticks[0].x=.65f;
                 }
 #endif
             }
 #endif
-            mask|=combat.gesture(sticks[1].x,sticks[1].y,
-                poses->tracked && (valid&2) && !(mask&MenuControls::Y),poses->snap,mounted,cycle);
-            if(mounted && poses->tracked && (valid&2)){
-                if(!combat.suppressLook)
-                    poses->look={CombatControls::look(sticks[1].x),CombatControls::look(sticks[1].y),true};
-                sticks[1]={};
-            }
-            if(!poses->tracked)sticks[0]=sticks[1]={};
-            // Movement is head-relative even when aiming to the side.
-            // Preserve the physical deflection before rotating into gun space.
-            poses->move={sticks[0].x,sticks[0].y,(valid&1)!=0 && poses->tracked!=0};
-            if(mounted){
+            int scroll=combat.gesture(sticks[1].x,sticks[1].y,
+                poses->tracked && (valid&2) && !poses->wheel.held && !poses->wheel.released,
+                poses->turn,mounted,cycle,turn,dt);
+            if(!spectator)mask|=scroll;
+            if(mounted && poses->tracked && (valid&2) && !combat.suppressLook)
+                poses->look={CombatControls::look(sticks[1].x),CombatControls::look(sticks[1].y),true};
+            if(!poses->tracked && !spectator)sticks[0]=sticks[1]={};
+            // Spectator axes go directly to BaseSpectating in head space.
+            poses->move={sticks[0].x,sticks[0].y,(valid&1)!=0 && (poses->tracked || spectator)};
+            if(mounted || spectator){
                 poses->move.right=CombatControls::drive(sticks[0].x);
                 poses->move.forward=CombatControls::drive(sticks[0].y);
                 sticks[0]={};
@@ -247,7 +273,7 @@ struct Stereo {
         }
         if(count==2 && !poses->tracked)mask&=~3;
         poses->recenter=center;
-        poses->scale=env->CallFloatMethod(activity,input,sticks[0].x,sticks[0].y,sticks[1].x,sticks[1].y,mask&511,dt);
+        env->CallVoidMethod(activity,input,sticks[0].x,sticks[0].y,mask&511);
     }
     bool start(){
         if(vm->GetEnv((void**)&env,JNI_VERSION_1_6)!=JNI_OK) return false;
@@ -256,14 +282,14 @@ struct Stereo {
         XrLoaderInitInfoAndroidKHR loader{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
         loader.applicationVM=vm; loader.applicationContext=activity;
         CHECK(init((XrLoaderInitInfoBaseHeaderKHR*)&loader));
-        const char* extensions[5]={XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
+        const char* extensions[6]={XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
         android.applicationVM=vm; android.applicationActivity=activity;
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO,&android};
         strcpy(ci.applicationInfo.applicationName,"UT2004 Quest");
         ci.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,34);
         ci.enabledExtensionCount=2;
-        perf.extensions(extensions,ci.enabledExtensionCount);
+        perf.extensions(extensions,ci.enabledExtensionCount,refresh.enabled);
         ci.enabledExtensionNames=extensions;
         CHECK(xrCreateInstance(&ci,&instance));
         XrSystemGetInfo si{XR_TYPE_SYSTEM_GET_INFO}; si.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
@@ -305,8 +331,9 @@ struct Stereo {
         colors.open(attachViews!=nullptr);
         LOG("XR render options=%u direct=%d multiview=%d",options,direct,attachViews!=nullptr);
         jclass cls=env->GetObjectClass(activity);
-        input=env->GetMethodID(cls,"controls","(FFFFIF)F");
-        return input!=nullptr;
+        input=env->GetMethodID(cls,"controls","(FFI)V");
+        saveOptions=env->GetMethodID(cls,"saveOptions","(IIII)V");
+        return input && saveOptions;
     }
     bool createChain(int slot){
         if(chains[slot])return true;
@@ -337,6 +364,7 @@ struct Stereo {
                     // LOCAL space changes and explicit recenter still take precedence.
                     if(!mounted)center=true;
                     perf.activate(instance,session,options);
+                    refresh.activate(instance,session,menuControls.panel);
                 } else if(state==XR_SESSION_STATE_STOPPING){
                     count=0; controls(false,0); CHECK(xrEndSession(session)); running=false;
                     presented=false;
@@ -344,6 +372,9 @@ struct Stereo {
                 } else if(state==XR_SESSION_STATE_LOSS_PENDING || state==XR_SESSION_STATE_EXITING){
                     quit=true; return false;
                 }
+            } else if(ev.type==XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB){
+                auto& rate=*reinterpret_cast<XrEventDataDisplayRefreshRateChangedFB*>(&ev);
+                refresh.observe(menuControls.panel,rate.toDisplayRefreshRate);
             } else if(ev.type==XR_TYPE_EVENT_DATA_PERF_SETTINGS_EXT){
                 auto& event=*reinterpret_cast<XrEventDataPerfSettingsEXT*>(&ev);
                 LOG("XR performance change domain=%d subdomain=%d level=%d",event.domain,event.subDomain,event.toLevel);
@@ -536,6 +567,8 @@ struct Stereo {
     }
 };
 static Stereo xr;
+// SDLLaunch and the XR frame loop run on the same thread.
+extern "C" float utFrameLimit(){return float(xr.menuControls.panel.limit());}
 static char programDir[368]{};
 extern "C" const char* utProgramDirectory(){return programDir[0]?programDir:nullptr;}
 extern "C" void utProgramEvent(int hit,int bytes){
@@ -596,7 +629,9 @@ extern "C" void utProfileBuild(int type,double ms){
 }
 #endif
 extern "C" JNIEXPORT void JNICALL Java_com_ut2004_android_GameActivity_runScreen(
-        JNIEnv* env,jobject obj,jint options,jobjectArray itinerary,jint windows,jstring cacheDir){
+        JNIEnv* env,jobject obj,jint options,jobjectArray itinerary,jint windows,jstring cacheDir,
+        jint smooth,jint angle,jint speed,jint hz){
+    xr.menuControls.panel.settings.load(smooth!=0,angle,speed,hz);
     xr.options=options;
     programDir[0]=0;
 #ifdef __ANDROID__
@@ -631,7 +666,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_ut2004_android_GameActivity_stopScree
         activity=nullptr;
     }
 }
-extern "C" int utBegin(VRFrame* poses,int menu,int mounted){
+extern "C" int utBegin(VRFrame* poses,bool menu,bool optionsPage,bool mounted,bool lift,bool spectator){
+    xr.spectator=spectator;
+    xr.optionsPage=optionsPage;
+    xr.lift=lift;
     xr.mounted=mounted;
     if(!vm || quit)return 0;
     xr.poses=poses; *poses={};
@@ -663,3 +701,7 @@ extern "C" int utOwnsPresentation(){return xr.running && xr.presented && (xr.opt
 extern "C" void utCloseScreen(){xr.close();}
 extern "C" void utSwapDuration(double ms){xr.perf.single.swap+=ms;}
 extern "C" void utEnd(){xr.end(); if(quit)xr.close();}
+
+#ifdef __ANDROID__
+#include "ime.h"
+#endif

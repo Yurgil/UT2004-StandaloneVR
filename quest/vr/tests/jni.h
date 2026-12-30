@@ -13,8 +13,13 @@ struct JNIEnv {
     bool stickInput=false;
     bool IsSameObject(jobject a,jobject b){return a==b;}
     void DeleteGlobalRef(jobject){}
-    float CallFloatMethod(jobject,jmethodID,float a,float b,float c,float d,int m,float){
-        mask=m;stickInput=a!=0 || b!=0 || c!=0 || d!=0;return 1;
+    int savedAngle=0,savedSpeed=0,savedSmooth=0,savedHz=0;
+    void CallVoidMethod(jobject,jmethodID,int smooth,int angle,int speed,int hz){
+        savedHz=hz;
+        savedAngle=angle;savedSpeed=speed;savedSmooth=smooth;
+    }
+    void CallVoidMethod(jobject,jmethodID,float a,float b,int m){
+        mask=m;stickInput=a!=0 || b!=0;
     }
     void GetJavaVM(JavaVM**){}
     jobject NewGlobalRef(jobject obj){return obj;}

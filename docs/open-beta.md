@@ -1,29 +1,36 @@
-# Unreal Tournament 2004 VR — Open Beta
+# Unreal Tournament 2004 VR — Open Beta 2 for Quest 3
 
-Play UT2004 in first-person VR on **Meta Quest 3**. Start a bot match, look around in stereo and aim with your right Touch controller independently of your head. Once setup is complete, unplug the USB cable and play offline.
+This update adds a weapon wheel, a choice of turn and display settings, and new flight controls. If you're coming from the first beta, **Y now enters and exits vehicles**, **X shows the scoreboard on foot**, and **B dodges while moving**.
 
-**You need your own copy of Unreal Tournament 2004.** Testing used the GOG Editor’s Choice Edition with patch 3369. The APK does not include the game data.
+## What's changed since v55.9-vr-beta
 
-## Get started
+- **Weapon wheel.** Hold the left grip, point the right stick at a weapon and release the grip to equip it. Center the stick before releasing to cancel. You can still flick the right stick up or down to cycle weapons. Each weapon now uses a fixed size.
+- **Movement.** Hold the left trigger to crouch. Press B while moving the left stick to dodge. The original double-tap dodge still works when dodging is enabled.
+- **VR Options.** Open the panel in the top right of the main or in-game menu. Choose 30°, 45° or 60° snap turns, or smooth turning from 45° to 240° per second. Choose 72, 90 or 120 Hz where supported. The panel shows the active refresh rate and FPS cap. Actual frame rates depend on the scene and headset.
+- **Text entry.** Select a player name, wager or other editable field to bring up the Quest keyboard. Press X for the fallback keyboard.
+- **Flight.** Aim with both axes of the right stick. Click it to switch views. Use the left trigger to climb and the left grip to descend. These controls pitch the nose up or down in space fighters. Hold X and move the right stick up or down to cycle targets where supported.
+- **Free spectator.** Push the left stick forward to fly where you look, including up and down. The left trigger and grip move you vertically.
+- **Aiming.** Minigun tracers now use the path recorded for each local shot. Vehicle target markers account for head rotation and stereo depth. The Cicada still locks a world position, and the Raptor checks eligible targets at missile launch.
 
-1. Download `UT2004-StandaloneVR-v55.9-vr-beta-arm64.apk` and verify it against `SHA256SUMS`.
-2. Install the APK using ADB. Launch **Unreal Tournament 2004 VR** from **Unknown Sources** once. The app creates its folders, displays a missing-data message and closes.
-3. Follow the [game data transfer instructions](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.9-vr-beta/README.md#install-on-quest-3), then launch the game again. Try **Instant Action → Deathmatch → DM-Rankin** with bots.
+[Full controls](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.10-vr-beta/README.md#on-foot-controls) · [Flight and turrets](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.10-vr-beta/README.md#vehicles-turrets-and-space-fighters) · [VR Options](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.10-vr-beta/README.md#vr-options)
 
-**Upgrading from an early test build?** This release uses a different signing key. If Android reports a signature mismatch, back up your game files and saves before removing anything. Uninstalling can erase both.
+## Install or update
 
-## What to try
+Download the ARM64 APK and `SHA256SUMS` from this release. **You need your own copy of UT2004.** The APK contains no game data.
 
-- Lean around cover with 6DoF head tracking. Keep your weapon pointed at a target while you look to the side.
-- Move with the left stick. Flick the right stick sideways to turn 30° or up and down to switch weapons. Press the right trigger for primary fire, squeeze the right grip for alternate fire and press A to jump.
-- Select a text field and press X to open the keyboard when creating a campaign profile. During a match, press X to enter a vehicle. Try a turret or a space fighter with independent head tracking.
+**Updating from the public v55.9 beta?** Close the game, connect your Quest and run the following commands on macOS from the download folder. The update uses the same signing key and keeps your game files and saves in place.
 
-[On-foot controls](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.9-vr-beta/README.md#on-foot-controls) · [Vehicle controls](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.9-vr-beta/README.md#vehicles-turrets-and-space-fighters)
+```sh
+shasum -a 256 -c SHA256SUMS &&
+  adb -d install --no-incremental -r UT2004-StandaloneVR-v55.10-vr-beta-arm64.apk
+```
+
+**First install?** Follow the [Quest 3 setup and game data transfer guide](https://github.com/Yurgil/UT2004-StandaloneVR/blob/v55.10-vr-beta/README.md#install-on-quest-3). Try **Instant Action → Deathmatch → DM-Rankin** with bots.
+
+**Using a development build?** Its signature differs from this release. If Android reports a signature mismatch, back up game files and saves before attempting migration. Uninstalling or clearing app data can erase both.
 
 ## Known limitations and feedback
 
-Aiming is right-handed. Two-handed weapon grips are still pending. Frame rates can dip, and some weapons and vehicle seats have only been tested with simulated input.
+Aiming is right-handed. Two-handed foregrips are still pending. Multiplayer, extended play at each refresh rate and recovery from sleep need more testing. If a tracer or marker looks wrong, please include the map, weapon or vehicle seat, camera view, and whether you were moving your head or aiming hand.
 
-Feedback on scopes, firing near walls, turret alignment, flight and resuming from sleep is especially useful. Please include your Quest software version, map, game mode, weapon or vehicle seat, steps to reproduce, and what you expected and observed.
-
-`v55.9-vr-beta` · ARM64 · `org.recompvr.ut2004` · Based on [UT2004-Android 55 by tib-kpl](https://github.com/tib-kpl/UT2004-Android/releases/tag/55). This unofficial project is unaffiliated with Epic Games.
+`v55.10-vr-beta` · `org.recompvr.ut2004` · Based on [tib-kpl’s UT2004-Android 55](https://github.com/tib-kpl/UT2004-Android/releases/tag/55). This unofficial project is unaffiliated with Epic Games.

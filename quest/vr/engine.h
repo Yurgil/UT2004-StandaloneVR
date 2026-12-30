@@ -2,16 +2,28 @@
 #include "bridge.h"
 #include "weapon.h"
 #include "beam.h"
+#include "tracer.h"
 #include "views.h"
 #include <android/log.h>
 #define VRLOG(...) __android_log_print(ANDROID_LOG_INFO,"UTGameVR",__VA_ARGS__)
 struct UTView {
     VRFrame frame;
     DodgeGate dodge;
+    TracerShots<FVector> tracers;
+    VehicleMarker marker;
+    float markerDepth=0;
     int eye=-1;
     bool inHUD=false, initialized=false, aiming=false;
     int yaw=0;
     bool mounted=false;
+    static bool freeSpectator(APlayerController* pc){
+        if(pc->Pawn || pc->ViewTarget!=pc || !pc->GetStateFrame())return false;
+        for(auto* state=pc->GetStateFrame()->StateNode;state;state=state->GetSuperState()){
+            if(!appStricmp(state->GetName(),TEXT("AttractMode")))return false;
+            if(!appStricmp(state->GetName(),TEXT("BaseSpectating")))return true;
+        }
+        return false;
+    }
     int seatYaw=0;
     FMatrix seatBasis;
     FRotator seatEye(const VRPose& pose)const{
@@ -35,7 +47,7 @@ struct UTView {
             fit=weaponFit(mesh?appToAnsi(mesh->GetName()):"");
             if(mesh)VRLOG("first-person %s length %.1f cm scale %.3f",appToAnsi(mesh->GetName()),fit.length,fit.ratio()*.4f);
         }
-        float units=.5f*frame.scale;
+        float units=.5f;
         auto basis=FRotationMatrix(aim);
         modelTip=grip+basis.TransformNormal(FVector(fit.tip,0,fit.bore)*units);
         FVector fromPivot(fit.muzzleX,fit.muzzleY,fit.muzzleZ);
@@ -98,10 +110,10 @@ struct UTView {
             yaw=(initialized?cameraRot.Yaw:rot.Yaw)-rotation(frame.eyes[0].pose).Yaw;
             initialized=true;
         }
-        if(!mounted && frame.snap!=0){
-            // Snap around the current head, not around the origin of the play area.
+        if(!mounted && frame.turn!=0){
+            // Turn around the current head, not around the origin of the play area.
             FVector center=(vector(frame.eyes[0].pose.position)+vector(frame.eyes[1].pose.position))*.5f;
-            int delta=appRound(frame.snap*65536.f/360.f);
+            int delta=appRound(frame.turn*65536.f/360.f);
             origin=center-FRotationMatrix(FRotator(0,-delta,0)).TransformNormal(center-origin);
             yaw=(yaw+delta)&65535;
         }
@@ -175,7 +187,8 @@ struct UTView {
                 auto d=FInverseRotationMatrix(cameraRot).TransformNormal(hit-camera);
                 l.marker(m,coverage,d.Y,d.Z,reticleDepth);
             }else if(inHUD){
-                l.canvas(m,-l.x/100.f,-l.y/100.f);
+                float depth=markerDepth>1.f?markerDepth:100.f;
+                l.canvas(m,-l.x/depth,-l.y/depth);
             }
         }
     }
@@ -227,7 +240,7 @@ struct UTView {
     FVector rifleMuzzle(bool grenade,bool mirrored){
         if(!grenade && !mirrored)return muzzle;
         // Bone_Flash b sits 4.1 cm back and 4.9 cm below a at calibration scale.
-        float k=grenade?.5f*frame.scale*fit.ratio():0.f;
+        float k=grenade?.5f*fit.ratio():0.f;
         auto basis=FRotationMatrix(aim);
         auto side=basis.TransformNormal(FVector(0,mirrored?-17.f:0,0));
         auto barrel=modelTip+side+basis.TransformNormal(FVector(-4.1f*k,0,-4.9f*k));

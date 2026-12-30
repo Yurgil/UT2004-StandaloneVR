@@ -38,16 +38,18 @@ struct XrPerformance {
     } window;
 #endif
     FrameStats stats;
-    void extensions(const char** names,uint32_t& count){
+    void extensions(const char** names,uint32_t& count,bool& refresh){
         uint32_t n=0;
         if(XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr,0,&n,nullptr)))return;
         std::vector<XrExtensionProperties> props(n,{XR_TYPE_EXTENSION_PROPERTIES});
         if(XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr,n,&n,props.data())))return;
         for(const auto& p:props){
+            if(!strcmp(p.extensionName,XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME))refresh=true;
             if(!strcmp(p.extensionName,XR_META_PERFORMANCE_METRICS_EXTENSION_NAME))metrics=true;
             if(!strcmp(p.extensionName,XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME))settings=true;
             if(!strcmp(p.extensionName,XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME))threads=true;
         }
+        if(refresh)names[count++]=XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
         if(metrics)names[count++]=XR_META_PERFORMANCE_METRICS_EXTENSION_NAME;
         if(settings)names[count++]=XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
         if(threads)names[count++]=XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME;

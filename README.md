@@ -1,18 +1,28 @@
 # Unreal Tournament 2004 VR
 
-**Open Beta · v55.9-vr-beta · Meta Quest 3 · Android ARM64**
+**Open Beta 2 · v55.10-vr-beta · Meta Quest 3 · Android ARM64**
 
 Play Unreal Tournament 2004 in first-person VR on Meta Quest 3. Once you install the APK and transfer your game files, you can unplug the USB cable and play offline. The game runs on the headset.
 
 **You need your own copy of UT2004.** The test installation used the GOG Editor’s Choice Edition with patch 3369. This unofficial port builds on [tib-kpl’s UT2004-Android release 55](https://github.com/tib-kpl/UT2004-Android/releases/tag/55).
 
-[Releases](https://github.com/Yurgil/UT2004-StandaloneVR/releases) · [Installation](#install-on-quest-3) · [Controls](#on-foot-controls) · [Known limitations](#known-limitations) · [Build instructions](#build-from-source)
+[Releases](https://github.com/Yurgil/UT2004-StandaloneVR/releases) · [Update from Beta 1](#updating-safely) · [First install](#install-on-quest-3) · [VR Options](#vr-options) · [Controls](#on-foot-controls) · [Build instructions](#build-from-source)
+
+## What's new in Open Beta 2
+
+- Hold the **left grip** to open the weapon wheel, point with the **right stick** and release the grip to equip. Center the stick before releasing to cancel.
+- Press **Y** to use, enter or exit a vehicle. On foot, **X** shows the scoreboard, **B** dodges while moving and the **left trigger** crouches. Weapon size is fixed for each model.
+- Open **VR Options** in the main menu or during a match to choose snap or smooth turning and a 72, 90 or 120 Hz display mode.
+- Select a name or wager field to bring up the Quest keyboard automatically. **X** still opens the fallback keyboard.
+- In [flight](#vehicles-turrets-and-space-fighters), the right stick aims on both axes. The left trigger and grip control ascent and descent. [Free spectator movement](#free-spectator-mode) follows your gaze.
+
+See the [release notes](docs/open-beta.md) for Minigun tracer and vehicle marker changes, along with [known limitations](#known-limitations).
 
 ## What you can play
 
 - Start an Instant Action match against bots or create a Single Player campaign profile in the original UT2004 menus.
 - Look around and lean with six degrees of freedom (6DoF). OpenXR renders a separate view for each eye.
-- Aim with your right Touch controller while looking elsewhere. Use both fire modes, switch weapons, dodge and adjust weapon size.
+- Aim with your right Touch controller while looking elsewhere. Use both fire modes, switch weapons, dodge and choose snap or smooth turning.
 - Drive vehicles, operate turrets and fly space fighters with dedicated controls and independent head tracking.
 
 ## Install on Quest 3
@@ -21,7 +31,7 @@ Play Unreal Tournament 2004 in first-person VR on Meta Quest 3. Once you install
 2. Download the APK and `SHA256SUMS` from the same release. On macOS, run `shasum -a 256 -c SHA256SUMS` in the download folder. After the check passes, install the APK.
 
    ```sh
-   adb -d install --no-incremental UT2004-StandaloneVR-v55.9-vr-beta-arm64.apk
+   adb -d install --no-incremental UT2004-StandaloneVR-v55.10-vr-beta-arm64.apk
    ```
 
 3. Open **Unknown Sources → Unreal Tournament 2004 VR** in your Quest library. On first launch, the app creates its data folder and the `System` subfolder, displays `Install UT2004 game data first` and closes. This is expected.
@@ -36,7 +46,14 @@ Play Unreal Tournament 2004 in first-person VR on Meta Quest 3. Once you install
 
 ### Updating safely
 
-For updates signed with the same key, run `adb -d install --no-incremental -r filename.apk` using the new APK filename. Your game files stay in place.
+If you installed the public `v55.9-vr-beta` APK, close the game and download the new APK and `SHA256SUMS` to the same folder. On macOS, run these commands from that folder. Continue with installation only if the checksum passes.
+
+```sh
+shasum -a 256 -c SHA256SUMS &&
+  adb -d install --no-incremental -r UT2004-StandaloneVR-v55.10-vr-beta-arm64.apk
+```
+
+The two public betas share a signing key. Updating in place keeps your existing game installation and saves. You can skip the data transfer steps.
 
 **Uninstalling the app or clearing its data can delete your game files and saves.** Early debug builds used a different signing key. If Android reports a signature mismatch, back up your files and saves before attempting to migrate.
 
@@ -44,7 +61,7 @@ For updates signed with the same key, run `adb -d install --no-incremental -r fi
 
 The current build supports right-handed aiming only. Left-handed controls and a two-handed foregrip are still pending. You may see model seams or aiming offsets near walls, through scopes or in vehicles.
 
-Some weapon and vehicle tests used simulated input. Multiplayer, a full campaign playthrough, sustained 72 FPS and consistent recovery from sleep remain unverified. The [test history](docs/port-status.md) is in Russian and distinguishes earlier Quest builds from this release APK.
+Some weapon and vehicle tests used simulated input. Multiplayer, a full campaign playthrough, sustained performance at the selected refresh rate and consistent recovery from sleep remain unverified. The [test history](docs/port-status.md) is in Russian and distinguishes development builds from this release APK.
 
 ## Menus and keyboard
 
@@ -59,9 +76,20 @@ The 1920 × 1080 menu panel appears two meters ahead and stays in place as you m
 | B or left controller menu button | Go back |
 | Left trigger | Right-click |
 | Grip buttons | Scroll through lists |
-| X with a text field selected | Open the keyboard |
+| A or right trigger on an editable field | Request the Quest system keyboard automatically |
+| X with a text field selected | Toggle the fallback Touch keyboard |
 
-If the pointer leaves the panel, release the trigger before selecting again. To type, point at a key and press A or the right trigger. Hold the left trigger for uppercase, press Y to delete a character and use X or B to close the keyboard. The space bar is at the bottom right. The keyboard supports Latin letters, digits and selected symbols. Campaign profiles are stored in `UT2004/Saves/` on the headset.
+If the pointer leaves the panel, release the trigger before selecting again. Click the player name or wager field once. Use Done to dismiss the Quest keyboard. If it does not appear, press X. On the fallback keyboard, point at a key and press A or the right trigger. Hold the left trigger for uppercase, press Y to delete a character and use X or B to close the keyboard. The space bar is at the bottom right. The keyboard supports Latin letters, digits and selected symbols. Campaign profiles are stored in `UT2004/Saves/` on the headset.
+
+### VR Options
+
+Select **VR Options** at the top right of the main menu or the in-match menu. Use A or the right trigger to select a mode and a value. **Done**, B or the left menu button closes the panel. Changes are saved automatically on the headset.
+
+- **Snap** turns once per stick deflection by 30° (default), 45° or 60°. Return to center between turns.
+- **Smooth** turns continuously. Full stick deflection gives 45, 90 (default), 135, 180 or 240 degrees per second. Push partway for slower turns.
+- **Display refresh rate** requests 72 (default), 90 or 120 Hz for the whole game. Only rates reported by the headset can be selected. The panel shows the active rate and the FPS cap. The game saves the choice once OpenXR confirms it. The cap follows the selected rate and drops if the headset reports a lower rate. Actual FPS can be lower.
+
+Snap and Smooth apply on foot and in free spectator mode. Vehicle aiming stays continuous.
 
 ## On-foot controls
 
@@ -71,38 +99,52 @@ If the pointer leaves the panel, release the trigger before selecting again. To 
 | Right controller | Position and aim the weapon. The yellow dot marks the trace along the barrel |
 | Left stick | Move relative to your head direction |
 | Flick the left stick twice in the same direction, centering between flicks | Dodge if enabled in UT2004 settings |
-| Right stick left / right | Snap turn 30° |
+| Right stick left / right | Turn according to VR Options |
 | Right stick up / down | Next / previous weapon. Center the stick before switching again |
 | Click right stick | Recenter tracking at your current pose |
 | Right trigger | Primary fire |
 | Right grip | Alternate fire |
 | A or click left stick | Jump |
-| B | Crouch |
-| X | Use |
-| Tap Y | Show the scoreboard |
-| Hold Y, then move the right stick down / up | Shrink / enlarge the weapon. Release Y to save |
+| B while moving the left stick | Dodge in the movement direction if dodging is enabled and ready |
+| Hold left grip + move right stick | Select a weapon on the wheel. Release the grip to equip it |
+| Hold left trigger | Crouch |
+| X | Show the scoreboard |
+| Y | Use, enter or exit a vehicle |
 | Left controller menu button | Open the game menu (Esc) |
 
-Diagonal right-stick movements trigger the command for the stronger axis. Weapon switching uses the original mouse-wheel bindings, so custom profile bindings can change the order. Turning your right hand while holding the left stick does not trigger a second dodge input.
+**Quick weapon selection.** Hold the left grip, point the right stick toward a weapon icon and release the grip while the stick is still deflected. Gold marks the selection and blue marks the equipped weapon. Center the stick before releasing the grip to cancel. The wheel keeps the same sector order until you let go, even if you pick up a weapon. The game still checks ammunition and switch timing.
+
+Return the right stick to center before turning or cycling again. Up/down cycling uses the original mouse-wheel bindings, so custom profile bindings can change the order. Turning your right hand while holding the left stick does not trigger a second dodge input.
 
 ## Vehicles, turrets and space fighters
 
-In Assault and Onslaught, press **X** to enter or exit when the game allows it. Face forward as you enter. Click the right stick to reset your neutral view.
+In Assault and Onslaught, press **Y** to enter or exit when the game allows it. Face forward as you enter. Flight controls apply to the pilot seats of the Raptor, Cicada, Manta and Assault space fighters.
 
 | Input | Action |
 |---|---|
 | Left stick | Throttle and steering or strafing, depending on the vehicle |
-| Right stick | Turn the camera smoothly and aim while looking around freely with your head |
-| Left grip | Switch between cockpit and external views where the seat supports `ToggleBehindView` |
-| Hold left trigger and move the right stick up / down | Cycle targets, linked turrets or external camera distance. Center the stick between actions |
+| Right stick | Turn and aim on both axes, including during ascent and descent |
+| Left trigger / left grip in Raptor or Cicada | Ascend / descend |
+| Left trigger / left grip in Manta | Jump / press down against the ground |
+| Left trigger / left grip in a space fighter | Pitch up / down. The fighter has no independent vertical thrust |
+| Click right stick in flight | Switch between cockpit and external views where supported |
+| Click left stick in flight | Recenter your neutral view |
+| Hold X in flight, then move right stick up / down | Cycle targets, linked turrets or camera distance, depending on the seat. Center the stick between actions and before aiming again |
+| Left grip / click right stick in other seats | Switch view / recenter |
+| Hold left trigger + right stick up / down in other seats | Cycle targets, linked turrets or camera distance |
 | Right trigger / right grip | Primary / alternate fire |
-| A / B | Jump / crouch commands, which can control ascent and descent in aircraft |
+| A / B | Original jump / crouch actions. Space fighters use them for roll and leveling |
+| X in other seats | Show the scoreboard |
 
-The yellow dot follows the vehicle camera. A gun may take time to rotate, have a limited firing arc or fire projectiles that drop over distance.
+The yellow dot follows the vehicle camera. The Cicada locks a world position. The Raptor checks for eligible enemy flying or hover vehicles when launching a missile. A gun may take time to rotate, have a limited firing arc or fire projectiles that drop over distance.
+
+## Free spectator mode
+
+Push the **left stick** forward to fly where you are looking, including up or down. Moving the stick sideways strafes. Use the **left trigger** to rise and the **left grip** to descend vertically. Holding both cancels the extra vertical input. Move the right stick horizontally to turn. The right trigger and right grip retain the game's spectator actions. Head-directed movement applies only while flying freely.
 
 ## Weapons and stereo rendering
 
-The port uses animated first-person weapon models. The resting lengths of 17 weapons are calibrated against the models carried by characters. Scale defaults to 100% and can be saved from 60% to 140%. The engine mirrors geometry in memory to fill missing faces, which can produce reversed lettering or seams around moving parts.
+The port uses animated first-person weapon models. The resting lengths of 17 weapons are calibrated against the models carried by characters. All weapons use their calibrated size. Earlier size preferences are ignored. The engine mirrors geometry in memory to fill missing faces, which can produce reversed lettering or seams around moving parts.
 
 If the right controller loses tracking, the game hides the weapon and blocks firing. For grenades, the dot shows the launch direction without compensating for drop. Link Gun, Shock Rifle and Lightning Gun beams start at the muzzle and account for nearby obstructions.
 
@@ -141,7 +183,7 @@ bash scripts/test-quest-vr.sh
 
 The local build produces `build/UT2004-VR.apk` using the debug key in `.local/ut-quest.jks`. To test flat mode, run `bash quest/build.sh --flat` and install `build/UT2004-Quest.apk` with `-r` over a local build signed with the same key.
 
-For `bash quest/build.sh --release`, supply your own single-key PKCS12 keystore in `.local/signing/release.p12` and its password in `.local/signing/release.pass`. Restrict both files to the owner and keep a separate backup. Release artifacts go to `build/v55.9-vr-beta/`. Release builds reject benchmark and calibration modes.
+For `bash quest/build.sh --release`, supply your own single-key PKCS12 keystore in `.local/signing/release.p12` and its password in `.local/signing/release.pass`. Restrict both files to the owner and keep a separate backup. The signed APK and `SHA256SUMS` go to `build/v55.10-vr-beta/`. Release builds reject benchmark and calibration modes.
 
 ### Transfer and verify game data
 

@@ -66,15 +66,19 @@ if [[ "$mode" == "--vr" ]]; then
         javaSrc="$PWD/GameActivity.java"
         suffix=" benchmark"
     fi
-    version="55.9 VR${suffix}"
+    vr_version=55.10
+    version="$vr_version VR${suffix}"
     code=5501
     if [[ -n "$release" ]]; then
-        version="v55.9-vr-beta"
-        code=550901
-        mkdir -p "$root/build/v55.9-vr-beta"
-        out="$root/build/v55.9-vr-beta/UT2004-StandaloneVR-v55.9-vr-beta-arm64.apk"
+        version="v${vr_version}-vr-beta"
+        code=551001
+        mkdir -p "$root/build/$version"
+        out="$root/build/$version/UT2004-StandaloneVR-$version-arm64.apk"
     fi
-    sed "s/5501/$code/; s/versionName=\"55[.]1\"/versionName=\"${version}\"/; s/UT2004 Quest/Unreal Tournament 2004 VR${suffix}/" "$root/quest/AndroidManifest.xml" > AndroidManifest.xml
+    sed '/<uses-feature android:name="android.hardware.vr.headtracking"/a\
+    <uses-feature android:name="oculus.software.overlay_keyboard" android:required="false"/>
+' "$root/quest/AndroidManifest.xml" > VRManifest.xml
+    sed "s/5501/$code/; s/versionName=\"55[.]1\"/versionName=\"${version}\"/; s/UT2004 Quest/Unreal Tournament 2004 VR${suffix}/" VRManifest.xml > AndroidManifest.xml
     if [[ -n "${UT_BENCHMARK:-}" ]]; then
         sed -i '' 's|</application>|    <profileable android:shell="true"/>\
     </application>|' AndroidManifest.xml

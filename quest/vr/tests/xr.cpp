@@ -9,7 +9,10 @@ static bool shouldRender=true,badDepth=false,badAcquire=false,validAim=true;
 static int layers=0,deltaMs=14,headLocations=0,blits=0,flushes=0,acquires=0,releases=0,invalidations=0,buttons=0;
 static bool layered=false,canted=false,stick=false;
 static XrVector2f rightStick{};
+static bool gripActive=true;
 static XrTime originChange=0;
+static float hz=72,requested=0,rateEvent=0;
+static bool rejectRate=false;
 static int images[4]={};
 static int outstanding=-1;
 static GLuint fb=0,nextHandle=1,depthAttachment=0;
@@ -28,6 +31,12 @@ static int slot(XrSwapchain ch){int i=int(intptr_t(ch)-1);assert(i>=0 && i<4);re
 static void extent(int w,int h){if(outstanding==2)assert(w==1920 && h==1080);else assert(w==1680 && h==1760);}
 extern "C" {
 XrResult xrPollEvent(XrInstance,XrEventDataBuffer* out){
+    if(rateEvent){
+        auto& e=*reinterpret_cast<XrEventDataDisplayRefreshRateChangedFB*>(out);
+        e.type=XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB;
+        e.toDisplayRefreshRate=hz=rateEvent;rateEvent=0;
+        return XR_SUCCESS;
+    }
     if(originChange){
         auto& e=*reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(out);
         e.type=XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
@@ -43,7 +52,23 @@ XrResult xrPollEvent(XrInstance,XrEventDataBuffer* out){
     events.pop_front();
     return XR_SUCCESS;
 }
-XrResult xrGetInstanceProcAddr(XrInstance,const char*,PFN_xrVoidFunction*){return XR_ERROR_FUNCTION_UNSUPPORTED;}
+XrResult testRates(XrSession,uint32_t capacity,uint32_t* n,float* values){
+    *n=4;
+    if(capacity){assert(capacity>=4);values[0]=72;values[1]=80;values[2]=90;values[3]=120;}
+    return XR_SUCCESS;
+}
+XrResult testCurrent(XrSession,float* value){*value=hz;return XR_SUCCESS;}
+XrResult testRequest(XrSession,float value){
+    requested=value;
+    return rejectRate?XR_ERROR_DISPLAY_REFRESH_RATE_UNSUPPORTED_FB:XR_SUCCESS;
+}
+XrResult xrGetInstanceProcAddr(XrInstance,const char* name,PFN_xrVoidFunction* fn){
+    if(!strcmp(name,"xrEnumerateDisplayRefreshRatesFB"))*fn=reinterpret_cast<PFN_xrVoidFunction>(testRates);
+    else if(!strcmp(name,"xrGetDisplayRefreshRateFB"))*fn=reinterpret_cast<PFN_xrVoidFunction>(testCurrent);
+    else if(!strcmp(name,"xrRequestDisplayRefreshRateFB"))*fn=reinterpret_cast<PFN_xrVoidFunction>(testRequest);
+    else return XR_ERROR_FUNCTION_UNSUPPORTED;
+    return XR_SUCCESS;
+}
 XrResult xrPathToString(XrInstance,XrPath,uint32_t,uint32_t*,char*){return XR_ERROR_PATH_INVALID;}
 XrResult xrBeginSession(XrSession,const XrSessionBeginInfo*){return XR_SUCCESS;}
 XrResult xrEndSession(XrSession){return XR_SUCCESS;}
@@ -70,7 +95,7 @@ XrResult xrGetActionStateVector2f(XrSession,const XrActionStateGetInfo* info,XrA
 }
 XrResult xrGetActionStateBoolean(XrSession,const XrActionStateGetInfo* info,XrActionStateBoolean* a){
     int i=int(intptr_t(info->action))-3;
-    a->isActive=true;a->currentState=(buttons&(1<<i))!=0;return XR_SUCCESS;
+    a->isActive=i!=7 || gripActive;a->currentState=(buttons&(1<<i))!=0;return XR_SUCCESS;
 }
 XrResult xrGetActionStatePose(XrSession,const XrActionStateGetInfo*,XrActionStatePose* p){p->isActive=validAim;return XR_SUCCESS;}
 XrResult xrLocateSpace(XrSpace space,XrSpace,XrTime t,XrSpaceLocation* l){
@@ -203,6 +228,7 @@ void glBlitFramebuffer(GLint,GLint,GLint w,GLint h,GLint,GLint,GLint w2,GLint h2
 }
 static void run(bool direct,bool failDepth){
     Stereo app;
+    hz=72;requested=0;app.refresh.enabled=true;
     VRFrame frame{};
     app.poses=&frame;app.env=&jni;app.view=(XrSpace)1;app.local=(XrSpace)2;
     app.aim=(XrSpace)3;app.grip=(XrSpace)4;
@@ -258,23 +284,48 @@ static void run(bool direct,bool failDepth){
     draw(1);draw(1,1);assert(jni.mask==1);
     draw(2,1);assert(!jni.mask && frame.tracked);
     draw(2);draw(2,1);assert(jni.mask==1);
-    draw(2,2);assert(jni.mask==0);
+    draw(2,2);assert(jni.mask==8);
     draw(2,17);assert(jni.mask==3);
     draw(2,16);assert(jni.mask==2);
     validAim=false;draw(2,16);assert(!jni.mask);
     validAim=true;draw(2,16);assert(!jni.mask);
     draw(2);draw(2,16);assert(jni.mask==2);
     rightStick={.3f,.9f};
-    draw(2);assert(jni.mask==16 && !frame.snap);
-    draw(2);assert(!jni.mask && !frame.snap);
-    rightStick={-.9f,.1f};draw(2);assert(!frame.snap);
+    draw(2);assert(jni.mask==16 && !frame.turn);
+    draw(2);assert(!jni.mask && !frame.turn);
+    rightStick={-.9f,.1f};draw(2);assert(!frame.turn);
     rightStick={};draw(2);
     rightStick={0,-1};draw(2);assert(jni.mask==128);
     rightStick={};draw(2);
-    rightStick={.96f,-.2f};draw(2);assert(frame.snap==30 && !jni.mask);
+    rightStick={.96f,-.2f};draw(2);assert(frame.turn==30 && !jni.mask);
     rightStick={};draw(2);
-    rightStick={0,1};draw(2,256);assert(jni.mask==256);
+    rightStick={0,1};draw(2,256);assert(jni.mask==(256|16)); // Y is use, never a scale modifier
     draw(2);assert(!jni.mask);
+    rightStick={};
+    draw(2,64);assert(jni.mask==64);
+    // On foot the left grip owns the stick until release and re-centering.
+    draw(2,128);assert(!jni.mask && !frame.toggleView && frame.wheel.held);
+    rightStick={1,0};draw(2,128);assert(!frame.turn && frame.wheel.sector(4)==1);
+    rightStick={0,1};draw(2,128);assert(!jni.mask && !frame.turn);
+    draw(2);assert(!jni.mask && frame.wheel.released && frame.wheel.sector(4)==0);
+    draw(2);assert(!frame.wheel.released && !jni.mask);
+    draw(2,128);
+    gripActive=false;draw(2);assert(!frame.wheel.held && !frame.wheel.released);
+    gripActive=true;draw(2);assert(!frame.wheel.released);
+    draw(2,128);validAim=false;draw(2,128);assert(!frame.wheel.released);
+    validAim=true;draw(2,128);assert(!frame.wheel.held);
+    rightStick={};draw(2);
+    draw(2,128);events={XR_SESSION_STATE_VISIBLE};draw(2);assert(!frame.wheel.released);
+    events={XR_SESSION_STATE_FOCUSED};draw(2);assert(!frame.wheel.released);
+    stick=true;
+    draw(2,8);assert(frame.dodge && !jni.mask && frame.move.active);
+    draw(2,8);assert(!frame.dodge && !jni.mask);
+    draw(2);
+    validAim=false;draw(2,8);assert(!frame.dodge);
+    validAim=true;draw(2,8);assert(!frame.dodge);
+    draw(2);draw(2,8);assert(frame.dodge);
+    stick=false;
+    draw(2);
     app.mounted=true;
     stick=true;
     rightStick={.9f,-.6f};draw(2,128);
@@ -282,12 +333,12 @@ static void run(bool direct,bool failDepth){
     assert(std::fabs(frame.move.forward+1.f/6)<1.e-5f);
     assert(std::fabs(frame.move.right-37.f/42)<1.e-5f);
     stick=false;
-    assert(frame.toggleView && !frame.snap && !jni.mask && frame.look.active);
+    assert(!frame.wheel.held && frame.toggleView && !frame.turn && !jni.mask && frame.look.active);
     assert(frame.look.forward<0 && frame.look.right>0);
     draw(2,128);assert(!frame.toggleView);
-    draw(2,2);assert(!jni.mask && !frame.snap && !frame.look.active);
+    draw(2,2);assert(!jni.mask && !frame.turn && !frame.look.active);
     rightStick={};draw(2,2);
-    rightStick={.1f,.9f};draw(2,2);assert(jni.mask==16 && !frame.look.active && !frame.snap);
+    rightStick={.1f,.9f};draw(2,2);assert(jni.mask==16 && !frame.look.active && !frame.turn);
     draw(2,2);assert(!jni.mask && !frame.look.active);
     draw(2);assert(!jni.mask && !frame.look.active);
     rightStick={};draw(2);assert(frame.look.active);
@@ -295,23 +346,54 @@ static void run(bool direct,bool failDepth){
     // Returning the stick first also ends the gesture. The very next movement
     // after releasing the trigger must steer without a second trip to neutral.
     rightStick={};draw(2,2);
-    rightStick={.8f,0};draw(2);assert(!frame.snap && frame.look.right>.5f && !jni.mask);
+    rightStick={.8f,0};draw(2);assert(!frame.turn && frame.look.right>.5f && !jni.mask);
     rightStick={};draw(2);
-    rightStick={1,0};draw(2,2);assert(!frame.snap && !jni.mask && !frame.look.active);
+    rightStick={1,0};draw(2,2);assert(!frame.turn && !jni.mask && !frame.look.active);
     rightStick={};draw(2);
-    rightStick={0,-1};draw(2);assert(!jni.mask && frame.look.forward==-1 && !frame.snap);
+    rightStick={0,-1};draw(2);assert(!jni.mask && frame.look.forward==-1 && !frame.turn);
     validAim=false;draw(2,16);assert(!frame.look.active && !frame.move.active && !jni.mask);
     validAim=true;draw(2,16);assert(!jni.mask);
     draw(2);
     rightStick={};draw(2,16);assert(jni.mask==2 && !frame.look.right);
+    draw(2,8);assert(jni.mask==8 && !frame.dodge);
+    draw(2,256);assert(jni.mask==256);
+    app.lift=true;
+    rightStick={.5f,1};draw(2);
+    assert(frame.look.right>0 && frame.look.forward==1 && !frame.rise && !jni.mask);
+    rightStick={0,-1};draw(2,2);
+    assert(frame.rise==1 && frame.look.forward==-1 && !jni.mask);
+    draw(2,128);assert(frame.rise==-1 && frame.look.active && !frame.toggleView);
+    draw(2,128|2);assert(!frame.rise && frame.look.active && !frame.toggleView);
+    draw(2,512);assert(frame.toggleView && !frame.recenter && !jni.mask && frame.look.forward==-1);
+    draw(2,512);assert(!frame.toggleView);
+    rightStick={};draw(2,1024);assert(frame.recenter && !jni.mask && !frame.toggleView);
+    draw(2,64);assert(!frame.recenter && !frame.toggleView && !jni.mask);
+    rightStick={0,1};draw(2,64);assert(!frame.toggleView && !frame.rise && !frame.look.active && jni.mask==16);
+    draw(2);assert(!frame.rise && !frame.look.active && !jni.mask);
+    rightStick={};draw(2);
+    validAim=false;draw(2,2);assert(!frame.rise);
+    validAim=true;draw(2,2);assert(!frame.rise);
+    draw(2);app.lift=false;
     events={XR_SESSION_STATE_STOPPING};
     assert(!app.begin(false) && !app.running && !jni.mask);
     events={XR_SESSION_STATE_READY,XR_SESSION_STATE_FOCUSED};
     draw(2);assert(!frame.recenter);
     draw(2,512);assert(frame.recenter);
     draw(2);assert(!frame.recenter);
+    draw(2,8|128);
     app.mounted=false;
+    draw(2,8|128);assert(!frame.dodge && !jni.mask);
     draw(2);
+    app.spectator=true;stick=true;
+    draw(2,2);assert(frame.spectator && frame.rise==1 && !jni.mask && !jni.stickInput);
+    assert(frame.move.active && std::fabs(frame.move.right-37.f/42)<1.e-5f);
+    draw(2,128);assert(frame.rise==-1 && !frame.wheel.held && !frame.toggleView && !jni.mask);
+    draw(2,130);assert(!frame.rise);
+    rightStick={0,1};draw(2);assert(!jni.mask);
+    validAim=false;draw(2,2);assert(frame.rise==1 && frame.move.active);
+    events={XR_SESSION_STATE_VISIBLE};draw(2);assert(!frame.rise && !frame.spectator);
+    events={XR_SESSION_STATE_FOCUSED};validAim=true;rightStick={};draw(2);
+    app.spectator=false;stick=false;draw(2);
     hand.orientation={0,0,0,1};
     canted=true;stick=true;draw(2);assert(jni.stickInput);
     assert(frame.move.active && frame.move.right==.9f && frame.move.forward==-.3f);
@@ -332,6 +414,58 @@ static void run(bool direct,bool failDepth){
     draw(1);assert(headLocations==4);
     draw(1);assert(headLocations==5);
     draw(1);assert(headLocations==5);
+    app.optionsPage=true;
+    auto click=[&](int id){
+        auto r=app.menuControls.panel.rect(id);
+        auto& p=app.panel;
+        float x=((r.x+r.w*.5f)/p.pixelsX-.5f)*p.width;
+        hand=head;
+        hand.position.x=p.x+p.s*p.distance+x*p.c;
+        hand.position.y=p.y+(.5f-(r.y+r.h*.5f)/p.pixelsY)*p.height;
+        hand.position.z=p.z+p.c*p.distance-x*p.s;
+        draw(1);assert(frame.keys.turn.hover==id);
+        draw(1,4);assert(!jni.mask);
+        draw(1);assert(!jni.mask);
+    };
+    click(TurnPanel::Open);assert(frame.keys.turn.open);
+    // The modal consumes gameplay clicks, but holding recenter still places
+    // the menu only once. The panel must stay fixed as the head moves.
+    int placements=headLocations;
+    draw(1,512);draw(1,512);draw(1);
+    assert(headLocations==placements+1 && frame.keys.turn.open);
+    click(TurnPanel::Choice+1);assert(jni.savedAngle==45);
+    click(TurnPanel::Smooth);assert(jni.savedSmooth==1);
+    click(TurnPanel::Choice+3);assert(jni.savedSpeed==180);
+    auto& panel=app.menuControls.panel;
+    assert(panel.supported==7 && panel.activeHz==72 && panel.limit()==72);
+    click(TurnPanel::Rate+1);
+    assert(requested==90 && panel.pendingHz==90 && panel.limit()==72 && jni.savedHz==72);
+    rateEvent=90;draw(1);
+    assert(panel.limit()==90 && !panel.pendingHz && jni.savedHz==90);
+    rejectRate=true;click(TurnPanel::Rate+2);
+    assert(panel.refused && !panel.pendingHz && panel.limit()==90 && jni.savedHz==90);
+    rejectRate=false;click(TurnPanel::Rate+2);
+    assert(requested==120 && panel.pendingHz==120);
+    hz=120;draw(1);assert(panel.activeHz==120 && panel.limit()==120 && jni.savedHz==120);
+    rateEvent=72;draw(1);assert(panel.limit()==72 && jni.savedHz==120);
+    events={XR_SESSION_STATE_STOPPING};
+    assert(!app.begin(true));
+    events={XR_SESSION_STATE_READY,XR_SESSION_STATE_FOCUSED};
+    requested=0;draw(1);assert(requested==120 && panel.pendingHz==120);
+    now+=3100000000LL;draw(1);
+    assert(!panel.pendingHz && panel.refused && panel.limit()==72);
+    click(TurnPanel::Open);
+    click(TurnPanel::Rate);assert(panel.limit()==72 && jni.savedHz==72);
+    click(TurnPanel::Done);assert(!frame.keys.turn.open);
+    draw(2);
+    rightStick={1,0};draw(2);assert(std::fabs(frame.turn-180*deltaMs*.001f)<.0001f);
+    draw(2);assert(frame.turn>0 && !jni.mask);
+    draw(2,128);assert(!frame.turn && frame.wheel.held);
+    draw(2);assert(!frame.turn && frame.wheel.released);
+    draw(2);assert(!frame.turn);
+    events={XR_SESSION_STATE_VISIBLE};draw(2);assert(!frame.turn);
+    events={XR_SESSION_STATE_FOCUSED};draw(2);assert(!frame.turn);
+    rightStick={};draw(2);
     assert((direct && !failDepth)?(blits==0 && invalidations==releases):(blits==releases && invalidations==0));
     app.colors.close();assert(caps[GL_FRAMEBUFFER_SRGB_EXT]);
 }

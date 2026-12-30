@@ -21,8 +21,9 @@ def engine(name):
     load('Source/Engine/Src/'+name+'.cpp')
     change('#include "EnginePrivate.h"', '#include "EnginePrivate.h"\n#include "utquest.h"')
 for dest,src in [('utquest.h','engine.h'),('bridge.h','bridge.h'),('weapon.h','weapon.h'),('panel.h','panel.h'),
-                 ('utrepair.h','repair.h'),('menu.h','menu.h'),('utkeyboard.h','keyboard.h'),
-                 ('views.h','views.h'),('dodge.h','dodge.h'),('beam.h','beam.h')]:
+                 ('utrepair.h','repair.h'),('menu.h','menu.h'),('turn.h','turn.h'),('utkeyboard.h','keyboard.h'),
+                 ('wheel.h','wheel.h'),('utloadout.h','loadout.h'),('utwheel-draw.h','wheel-draw.h'),
+                 ('views.h','views.h'),('dodge.h','dodge.h'),('beam.h','beam.h'),('tracer.h','tracer.h')]:
     target=eng/'Source/Engine/Src'/dest
     data=(vr/src).read_bytes()
     if not target.exists() or target.read_bytes()!=data:target.write_bytes(data)
@@ -37,6 +38,13 @@ if os.environ.get('UT_BENCHMARK'):
             if(Parse(appCmdLine(),TEXT("VRSEED="),vrSeed))appRandInit(vrSeed);
             Engine = InitEngine();
         }''')
+else:
+    # Replace only the static config lookup. The existing SDL limiter waits for
+    # the remaining frame budget after XR, and retains lower server tick limits.
+    change('#include <time.h>', 'extern "C" float utFrameLimit();\n#include <time.h>')
+    start=s.index('// [Engine.Engine] FrameRateCap=')
+    end=s.index('if( MaxFps > 0.f',start)
+    s=s[:start]+'const FLOAT MaxFps = utFrameLimit();\n        '+s[end:]
 save()
 # Keep the original batch size, object lifetimes and cleanup order.
 fields=(vr/'plain-fields.h').read_text().replace('#pragma once','')
@@ -522,6 +530,9 @@ change('const UBOOL Shown = GPadCursor && GUIController && GUIController->bActiv
        'const UBOOL Shown = GUIController && GUIController->bActive;')
 save()
 load('Source/XInterface/Src/UnGUICore.cpp')
+change('IMPLEMENT_CLASS(UGUIController);',(vr/'edit.h').read_text()+(vr/'options-page.h').read_text()+'\nIMPLEMENT_CLASS(UGUIController);')
+change('MouseReleased();\n\t\t\t}\n\t\t\tbIgnoreNextRelease=false;',
+       'MouseReleased();\n                utClickEditor(this);\n            }\n            bIgnoreNextRelease=false;')
 # The absolute hit used for hover and drag must agree with the drawn cursor,
 # independent of the user's setting for mouse sensitivity.
 change('guard(UGUIController::LookUnderCursor);','''guard(UGUIController::LookUnderCursor);
@@ -541,6 +552,20 @@ void UGameEngine::Tick( FLOAT DeltaSeconds )''')
     }
     if( Client && Client->Viewports.Num() && Client->Viewports(0)->TravelURL!=TEXT("") )''')
 change('void UGameEngine::Draw(', '''#include "utkeyboard.h"
+#include "utloadout.h"
+#include "utwheel-draw.h"
+extern "C" void utSyncEditor(UViewport*,bool);
+extern "C" bool utOptionsPage(UViewport*);
+static bool utLiftSeat(AVehicle* seat){
+    // Chopper derivatives and Manta consume Rise. The Assault fighter uses
+    // aUp for roll and flies up/down by pitch instead.
+    for(auto* type=seat->GetClass();type;type=type->GetSuperClass()){
+        const TCHAR* name=type->GetName();
+        if(!appStricmp(name,TEXT("ONSChopperCraft")) ||
+           !appStricmp(name,TEXT("ONSHoverBike")))return true;
+    }
+    return false;
+}
 UTView utVR;
 extern "C" void utGl4esMatrices(const float*);
 extern "C" void utStereoProjection(const FMatrix& projection){
@@ -579,14 +604,18 @@ change('FScopedAutoFov AutoFovScope( Viewport );','''// Change the logical targe
 start=s.index('FPlayerSceneNode',s.index('else if(Viewport->Lock(HitData,HitSize))',s.index('void UGameEngine::Draw(')))
 s=s[:start]+'''auto* seat=Cast<AVehicle>(Viewport->Actor->Pawn);
         bool mounted=seat && seat->Health>0 && CameraActor==seat;
-        int eyeCount=utBegin(&utVR.frame,menu,mounted);
+        bool lift=mounted && (Viewport->Actor->bIsSpaceFighter || utLiftSeat(seat));
+        int eyeCount=utBegin(&utVR.frame,menu,gui && utOptionsPage(Viewport),mounted,lift,
+                             !menu && UTView::freeSpectator(Viewport->Actor));
+        utSyncEditor(gui?Viewport:NULL,utVR.frame.keys.visible || utVR.frame.keys.turn.open);
         if(eyeCount && Client)
             utVR.frame.ramp=DisplayRamp::from(Client->Brightness,Client->Contrast,Client->Gamma);
         if(eyeCount==1 && gui){
             const auto& keys=utVR.frame.keys;
             const auto& point=keys.pointer;
-            Viewport->bPadCursor=point.valid() && !keys.visible;
-            if(!keys.visible){
+            bool overlay=keys.visible || keys.turn.open || keys.turn.hover==TurnPanel::Open;
+            Viewport->bPadCursor=point.valid() && !overlay;
+            if(!overlay){
                 // Move off controls before a pending mouse-up on tracking loss.
                 FLOAT x=point.valid()?point.x:-1.f;
                 FLOAT y=point.valid()?point.y:-1.f;
@@ -625,6 +654,9 @@ s=s[:start]+'''auto* seat=Cast<AVehicle>(Viewport->Actor->Pawn);
                 utVR.pawn && utVR.pawn->Health>0);
             lastPackage=package;
         }
+        static UTLoadout wheel;
+        AWeapon* wheelItems[UTLoadout::limit]={};
+        auto* choice=wheel.update(utVR.aiming?utVR.pawn:nullptr,utVR.frame.wheel,wheelItems);
         const bool layered=eyeCount==2 && utVR.frame.multiview;
         for(int eye=0;eye<(layered?1:eyeCount);++eye){
             unsigned target=utRenderEye(eye);
@@ -652,14 +684,21 @@ idx=s.index('// Update level audio.',start)
 s=s[:start]+s[start:idx].replace('Viewport->RI->Clear(0,FColor(0,0,0)', 'Viewport->RI->Clear(1,FColor(0,0,0)')+s[idx:]
 s=s[:idx]+s[idx:].replace('if(Audio)','if(Audio && !eye)',1)
 idx=s.index('Viewport->Precaching = 1;',idx)
-s=s[:idx]+'''if(eyeCount==2)utVR.reticle(SceneNode,Viewport);
-        if(eyeCount==1 && gui && utVR.frame.keys.visible)drawProfileKeyboard(Viewport,utVR.frame.keys);
+s=s[:idx]+'''if(eyeCount==2 && wheel.count){
+            utVR.inHUD=true;
+            drawWeaponWheel(Viewport,wheel,wheelItems);
+            utVR.inHUD=false;
+        }else if(eyeCount==2)utVR.reticle(SceneNode,Viewport);
+        if(eyeCount==1 && gui && (utVR.frame.keys.visible || utVR.frame.keys.turn.available))
+            drawMenuOverlay(Viewport,utVR.frame.keys);
         utGl4esTarget(0,0);
         utFinishEye(eye);
         Viewport->LodSceneNode=NULL;
         }
         NEAR_CLIPPING_PLANE=previousNear;
         utVR.eye=-1;
+        if(choice && Viewport->Actor->Pawn==utVR.pawn && utVR.pawn->Health>0)
+            Viewport->Exec(*FString::Printf(TEXT("GetWeapon %s"),choice->GetPathName()),*GLog);
         if(mounted && eyeCount==2 && utVR.frame.toggleView && Viewport->Actor->Pawn==seat)
             Viewport->Exec(TEXT("ToggleBehindView"),*GLog);
         utEnd();
@@ -693,6 +732,7 @@ idx=s.index('ScreenToCamera = CameraToScreen.Inverse();',s.index('void FCameraSc
 s=s[:idx]+'''if(utVR.eye>=0 && !Viewport->IsOrtho())utVR.projection(CameraToScreen);
     '''+s[idx:]
 change('Viewport->Actor->myHUD->eventPostRender(Viewport->Canvas);','''utVR.inHUD=utVR.eye>=0;
+            utVR.marker={};
             UBOOL cross=Viewport->Actor->myHUD->bCrosshairShow;
             if(utVR.inHUD)Viewport->Actor->myHUD->bCrosshairShow=0;
             Viewport->Actor->myHUD->eventPostRender(Viewport->Canvas);
@@ -737,10 +777,29 @@ change('if ( Distance > DecoLayer.FadeoutRadius.Max )','''if ( Distance > DecoLa
                       FSphere(DecoInfo->Location,local.radius(DecoInfo->Scale))) & CF_Inside)) )''')
 save()
 engine('UnCanvas')
+# Project vehicle lock points using the rendered head pose, not a second
+# PlayerCalcView from the neutral seat. Return HUD coordinates, not eye pixels.
+i=s.index('APlayerController*',s.index('guard(UCanvas::execWorldToScreen);'))
+s=s[:i]+'''if(utVR.inHUD && utVR.mounted && utVR.eye>=0){
+        auto d=FInverseRotationMatrix(utVR.cameraRot).TransformNormal(Location-utVR.camera);
+        float shift=utVR.frame.multiview?0.f:(utVR.eye==0?.016f:-.016f);
+        auto& marker=utVR.marker;
+        marker.project(d.X,d.Y,d.Z,View->SizeX,View->SizeY,shift);
+        float z=View->LodSceneNode && d.X>1.f?View->LodSceneNode->Project(Location).Z:0.f;
+        *(FVector*)Result=FVector(marker.x,marker.y,z);
+        return;
+    }
+    '''+s[i:]
 # Isolate the game's green alignment indicator from head-locked HUD batches.
 change('UMaterial* PrevMaterial = Material;', '''UMaterial* PrevMaterial = Material;
+    bool target=utVR.inHUD && utVR.mounted && utVR.frame.multiview &&
+        utVR.marker.nearTile(X+XL*.5f,Y+YL*.5f,XL,YL);
+    if(target){
+        pCanvasUtil->Flush();
+        utVR.markerDepth=utVR.marker.depth;
+    }
     bool sight=false;
-    if(utVR.mounted && utVR.eye>=0 && Abs(X+XL*.5f-Viewport->SizeX*.5f)<2.f){
+    if(!target && utVR.mounted && utVR.eye>=0 && Abs(X+XL*.5f-Viewport->SizeX*.5f)<2.f){
         const auto* name=Material->GetName();
         // Remote-view masks otherwise become opaque head-locked rectangles.
         if(XL>=Viewport->SizeX && YL>=Viewport->SizeY &&
@@ -763,7 +822,8 @@ change('UMaterial* PrevMaterial = Material;', '''UMaterial* PrevMaterial = Mater
     }''')
 mark='pCanvasUtil->DrawTile(X,Y,X + XL,Y + YL,U,V,U + UL,V + VL,0.0f,Material,Color);'
 change(mark,mark+'''
-    if(sight){pCanvasUtil->Flush();utVR.reticleDepth=0;}''')
+    if(sight){pCanvasUtil->Flush();utVR.reticleDepth=0;}
+    if(target){pCanvasUtil->Flush();utVR.markerDepth=0;}''')
 change('FActorSceneNode(Viewport,&Viewport->RenderTarget,Actor,CameraActor,CameraLocation,CameraRotation,DisplayFOV).Render(Viewport->RI);','''{
             bool hand=utVR.eye>=0 && utVR.aiming && Actor==utVR.pawn->Weapon;
             bool flash=utVR.eye>=0 && utVR.localFlash(Actor);
@@ -783,12 +843,12 @@ change('FActorSceneNode(Viewport,&Viewport->RenderTarget,Actor,CameraActor,Camer
                 }
                 if(hand){
                     Actor->Rotation=utVR.aim;
-                    Actor->DrawScale=prevScale*.4f*utVR.fit.ratio()*utVR.frame.scale;
+                    Actor->DrawScale=prevScale*.4f*utVR.fit.ratio();
                     Actor->Location=utVR.modelOrigin;
                     // Dual Assault Rifle draws the same actor twice, with opposite Y scales.
                     // Mirror its pivot and leave room for the stock beside the player's head.
                     if(Actor->DrawScale3D.Y<0 && !strcmp(utVR.fit.mesh,"AssaultRifle")){
-                        float pivot=utVR.fit.muzzleY*utVR.fit.ratio()*utVR.frame.scale;
+                        float pivot=utVR.fit.muzzleY*utVR.fit.ratio();
                         Actor->Location+=FRotationMatrix(utVR.aim).TransformNormal(FVector(0,pivot-17.f,0));
                     }
                     Actor->ClearRenderData();
@@ -809,6 +869,16 @@ change('Player->ReadInput( DeltaSeconds );','''if(utVR.aiming && this==utVR.play
                     bAimingHelp=0;
                 }
                 Player->ReadInput( DeltaSeconds );
+                if(this==utVR.player && utVR.frame.spectator && UTView::freeSpectator(this)){
+                    // BaseSpectating obtains X/Y from Rotation and adds aUp in
+                    // world Z. Include pitch and the accumulated VR yaw, never roll.
+                    auto head=UTView::rotation(utVR.frame.eyes[0].pose);
+                    Rotation=FRotator(head.Pitch,head.Yaw+utVR.yaw,0);
+                    const auto& axes=utVR.frame.move;
+                    aBaseY=axes.active?5000.f*axes.forward:0.f;
+                    aStrafe=axes.active?5000.f*axes.right:0.f;
+                    aUp=5000.f*utVR.frame.rise;
+                }
                 if(this==utVR.player && PlayerInput && Pawn && Pawn==utVR.pawn){
                     if(utVR.mounted && utVR.frame.move.active){
                         // PlayerDriving divides by 5000. The desktop Joy axes saturate
@@ -821,12 +891,30 @@ change('Player->ReadInput( DeltaSeconds );','''if(utVR.aiming && this==utVR.play
                         aTurn+=utVR.frame.look.right*512.f;
                         aLookUp+=utVR.frame.look.forward*384.f;
                     }
+                    if(utVR.mounted && utVR.frame.rise!=0.f){
+                        // AS fighters use aUp for roll. Climb/dive by pitching
+                        // the aircraft, leaving the stick free for normal aiming.
+                        if(bIsSpaceFighter)aLookUp=Clamp(aLookUp+384.f*utVR.frame.rise,-384.f,384.f);
+                        else aUp=5000.f*utVR.frame.rise;
+                    }
                     const TouchMove stick=utVR.aiming ? utVR.frame.move : TouchMove{};
                     auto tap=utVR.dodge.read(stick,DeltaSeconds);
                     // Leave Active, Done and the original UT dodge timer alone.
                     if((!stick.active || tap==DodgeGate::First) &&
                        DoubleClickDir>=DCLICK_Left && DoubleClickDir<=DCLICK_Back)
                         DoubleClickDir=DCLICK_None;
+                    // B supplies the first tap and a single matching edge.
+                    // UT still checks the pawn, physics, cooldown and game rules.
+                    if(utVR.frame.dodge && stick.active && PlayerInput->bEnableDodging &&
+                       PlayerInput->DoubleClickTime>0 && DoubleClickDir<=DCLICK_Back &&
+                       (aStrafe!=0 || aBaseY!=0)){
+                        DoubleClickDir=Abs(aStrafe)>Abs(aBaseY)
+                            ? (aStrafe>0?DCLICK_Right:DCLICK_Left)
+                            : (aBaseY>0?DCLICK_Forward:DCLICK_Back);
+                        PlayerInput->DoubleClickTimer=PlayerInput->DoubleClickTime;
+                        tap=DodgeGate::Repeat;
+                    }
+                    utVR.frame.dodge=false;
                     DodgeGate::gate(*PlayerInput,aStrafe,aBaseY,tap);
                 }''')
 save()
@@ -842,17 +930,16 @@ change('Direction = BeamDistanceRange.GetRand() * Particle.Velocity;', '''Direct
         }''')
 save()
 engine('UnParticleEmitter')
-change('if( GetVelocityDirectionFrom != PTVD_None )','''// The first tracer can be created before the deferred queue is ready.
-    // Correct each new particle once, keeping spread, speed and the world-space trail.
-    if(utVR.minigunTracer(Owner)){
-        auto* attachment=Cast<AWeaponAttachment>(utVR.pawn->Weapon->ThirdPersonActor);
-        if(attachment){
-            FVector path=attachment->mHitLocation-Particle.StartLocation;
-            if((path|utVR.aim.Vector())>0 && !path.IsNearlyZero())
-                Particle.Velocity=path.SafeNormal()*Particle.Velocity.Size();
-        }
-    }
-    if( GetVelocityDirectionFrom != PTVD_None )''')
+change('DeferredParticles += Amount;','''if(Amount>0 && utVR.minigunTracer(Owner))
+        utVR.tracers.enqueue(this,DeferredParticles,utVR.pawn->Weapon,Owner->Level->TimeSeconds,
+                             utVR.muzzle,utVR.aim.Vector());
+    DeferredParticles += Amount;''')
+# Apply after the stock velocity transforms and before the particle moves.
+i=s.index('SpawnParticle( ParticleIndex, 0 );',s.index('// Deferred spawning.'))
+j=s.index('if ( bInterpolate && CoordinateSystem == PTCS_Independent )',i)
+s=s[:j]+'''if ( !utVR.tracers.apply(this,i,Particles(ParticleIndex)) && bInterpolate && CoordinateSystem == PTCS_Independent )'''+s[j+len('if ( bInterpolate && CoordinateSystem == PTCS_Independent )'):]
+change('DeferredParticles = 0;','''if(utVR.tracers.emitter==this)utVR.tracers.count=0;
+        DeferredParticles = 0;''')
 save()
 engine('UnScript')
 change('*(DWORD*)Result = GetLevel()->FarMoveActor( this, NewLocation );','''// Shock calls SetLocation before spawning its flash and coil. Link calls
@@ -892,6 +979,11 @@ change('// Trace the line.\n\tFCheckResult Hit(1.0f);\n\tDWORD TraceFlags;', '''
     DWORD TraceFlags;''')
 mark='GetLevel()->SingleLineCheck( Hit, TraceActor, TraceEnd, TraceStart, TraceFlags, TraceExtent );'
 change(mark,mark+'''
+    if(fireClass && (!appStricmp(fireClass,TEXT("MinigunFire")) ||
+                     !appStricmp(fireClass,TEXT("MinigunAltFire"))) &&
+       (TraceStart-utVR.muzzle).SizeSquared()<.01f)
+        utVR.tracers.record(utVR.pawn->Weapon,utVR.pawn->Level->TimeSeconds,
+                            TraceStart,Hit.Actor?Hit.Location:TraceEnd);
     if(sniper){
         utVR.boltStart=TraceStart;
         utVR.boltPending=true;
